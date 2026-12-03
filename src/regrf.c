@@ -13,6 +13,9 @@
 *******************************************************************/
 
 #include <R.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include "rf.h"
 
 void simpleLinReg(int nsample, double *x, double *y, double *coef,
@@ -351,6 +354,36 @@ void regForest(double *x, double *ypred, int *mdim, int *n,
     } else {
 	zeroInt(nodex, *n);
     }
+#ifdef _OPENMP
+    /* Numeric predictors never allocate in predictRegTree. Each worker
+       owns its output rows and visits the trees in the original order. */
+    if (*maxcat <= 1 && !*doProx && *n >= 1024 && omp_get_max_threads() > 1) {
+        #pragma omp parallel
+        {
+            const int worker = omp_get_thread_num();
+            const int workers = omp_get_num_threads();
+            const int first = (size_t) *n * worker / workers;
+            const int end = (size_t) *n * (worker + 1) / workers;
+            for (int tree = 0; tree < *ntree; ++tree) {
+                size_t offset = (size_t) tree * *nrnodes;
+                size_t result = (size_t) tree * *n;
+                predictRegTree(x + (size_t) first * *mdim, end - first, *mdim,
+                               lDaughter + offset, rDaughter + offset,
+                               nodestatus + offset, ytree + first, xsplit + offset,
+                               avnodes + offset, mbest + offset, treeSize[tree],
+                               cat, *maxcat, nodex + (*nodes ? result : 0) + first);
+                for (int row = first; row < end; ++row)
+                    ypred[row] += ytree[row];
+                if (*keepPred)
+                    for (int row = first; row < end; ++row)
+                        allpred[result + row] = ytree[row];
+            }
+            for (int row = first; row < end; ++row)
+                ypred[row] /= *ntree;
+        }
+        return;
+    }
+#endif
     if (*doProx) zeroDouble(proxMat, *n * *n);
     if (*keepPred) zeroDouble(allpred, *n * *ntree);
     idx1 = 0;
