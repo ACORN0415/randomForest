@@ -13,3 +13,19 @@ git clone --branch regression-predict-openmp https://github.com/ACORN0415/random
 cd randomForest
 R CMD INSTALL .
 ```
+
+<!-- fork-validation: start -->
+## Original vs. modified validation
+
+Same inputs in separate R processes on a Ryzen 5 5600 with R 4.1.2. Synthetic inputs use seed 20261203. Timings are medians of three elapsed calls after one warm-up, in milliseconds. CPU worker counts are shown in the column headings. Extremely short timings are sensitive to call overhead.
+
+Times cover regression prediction with a previously trained forest. The 8-row case uses the serial fallback.
+
+| Input | Original 1 | Modified 1 | Modified 8 | Result |
+| --- | ---: | ---: | ---: | --- |
+| mtcars, 24 train / 8 predict, 100 trees | 0.237 | 0.210 | 0.211 | Identical |
+| Regression, 3000 predict x 16, 150 trees | 35.21 | 34.25 | 6.905 | Identical |
+| Regression, 35000 predict x 16, 150 trees | 347.05 | 342.91 | 61.20 | Identical |
+
+Results matched in all 3 cases. Equality checks cover return values, attributes and warning messages. Numeric comparisons allow a relative tolerance of 1e-12 when values are not identical.
+<!-- fork-validation: end -->
