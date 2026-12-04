@@ -1,5 +1,7 @@
 # randomForest
 
+[한국어](README.ko.md)
+
 ## Performance work in this fork
 
 Based on the CRAN Git mirror of randomForest 4.7-1.2. Set `OMP_NUM_THREADS=8` before starting R with an OpenMP-enabled build. The parallel path handles regression prediction with numeric predictors and proximity calculation disabled.
@@ -34,4 +36,4 @@ Results matched in all 3 cases. Equality checks cover return values, attributes 
 
 Classification now shards numeric prediction rows across workers and preserves the original serial tie-breaking RNG order. The 18,000-row response prediction went from 141.8 ms to 25.6 ms.
 
-[Project benchmarks](https://github.com/ACORN0415/r-package-performance#확장-검증)
+[Project benchmarks](https://github.com/ACORN0415/r-package-performance#expanded-validation)
