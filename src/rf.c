@@ -21,6 +21,10 @@ Andy Liaw Feb. 7, 2002.
 Modifications to get the forest out Matt Wiener Feb. 26, 2002.
 *****************************************************************/
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <R.h>
 #include <R_ext/Utils.h>
 #include "rf.h"
@@ -544,27 +548,57 @@ void classForest(int *mdim, int *ntest, int *nclass, int *maxcat,
   offset2 = 0;
   junk = NULL;
 
-  for (j = 0; j < *ntree; ++j) {
-    /* predict by the j-th tree */
-    predictClassTree(x, *ntest, *mdim, treemap + 2*idxNodes,
-                     nodestatus + idxNodes, xbestsplit + idxNodes,
-                     bestvar + idxNodes, nodeclass + idxNodes,
-                     treeSize[j], cat, *nclass,
-                     jts + offset1, node + offset2, *maxcat);
-    /* accumulate votes: */
-    for (n = 0; n < *ntest; ++n) {
-      countts[jts[n + offset1] - 1 + n * *nclass] += 1.0;
-    }
+#ifdef _OPENMP
+  /* The numeric traversal allocates no R objects. Each worker owns
+     a contiguous range of rows, votes, and optional tree output. */
+  if (*maxcat <= 1 && !*prox && *ntest >= 1024 && omp_get_max_threads() > 1) {
+    #pragma omp parallel
+    {
+      const int worker = omp_get_thread_num();
+      const int workers = omp_get_num_threads();
+      const int first = (size_t) *ntest * worker / workers;
+      const int end = (size_t) *ntest * (worker + 1) / workers;
 
-    /* if desired, do proximities for this round */
-    if (*prox) computeProximity(proxMat, 0, node + offset2, junk, junk,
-        *ntest);
-    idxNodes += *nrnodes;
-    if (*keepPred) offset1 += *ntest;
-    if (*nodes)    offset2 += *ntest;
+      for (int tree = 0; tree < *ntree; ++tree) {
+        const size_t model_offset = (size_t) tree * *nrnodes;
+        const size_t result_offset = (size_t) tree * *ntest;
+        int *votes = jts + (*keepPred ? result_offset : 0);
+        predictClassTree(x + (size_t) first * *mdim, end - first, *mdim,
+                         treemap + 2 * model_offset, nodestatus + model_offset,
+                         xbestsplit + model_offset, bestvar + model_offset,
+                         nodeclass + model_offset, treeSize[tree], cat, *nclass,
+                         votes + first, node + (*nodes ? result_offset : 0) + first,
+                         *maxcat);
+        for (int row = first; row < end; ++row)
+          countts[(size_t) row * *nclass + votes[row] - 1] += 1.0;
+      }
+    }
+  } else
+#endif
+  {
+    for (j = 0; j < *ntree; ++j) {
+      /* predict by the j-th tree */
+      predictClassTree(x, *ntest, *mdim, treemap + 2*idxNodes,
+                       nodestatus + idxNodes, xbestsplit + idxNodes,
+                       bestvar + idxNodes, nodeclass + idxNodes,
+                       treeSize[j], cat, *nclass,
+                       jts + offset1, node + offset2, *maxcat);
+      /* accumulate votes: */
+      for (n = 0; n < *ntest; ++n) {
+        countts[jts[n + offset1] - 1 + n * *nclass] += 1.0;
+      }
+
+      /* if desired, do proximities for this round */
+      if (*prox) computeProximity(proxMat, 0, node + offset2, junk, junk,
+          *ntest);
+      idxNodes += *nrnodes;
+      if (*keepPred) offset1 += *ntest;
+      if (*nodes)    offset2 += *ntest;
+    }
   }
 
-  /* Aggregated prediction is the class with the maximum votes/cutoff */
+  /* Break ties on the R thread, in the original order, to preserve RNG
+     calls as well as predictions. */
   for (n = 0; n < *ntest; ++n) {
     cmax = 0.0;
     ntie = 1;

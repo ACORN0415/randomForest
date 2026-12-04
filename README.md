@@ -29,3 +29,9 @@ Times cover regression prediction with a previously trained forest. The 8-row ca
 
 Results matched in all 3 cases. Equality checks cover return values, attributes and warning messages. Numeric comparisons allow a relative tolerance of 1e-12 when values are not identical.
 <!-- fork-validation: end -->
+
+## Expanded optimization
+
+Classification now shards numeric prediction rows across workers and preserves the original serial tie-breaking RNG order. The 18,000-row response prediction went from 141.8 ms to 25.6 ms.
+
+[Project benchmarks](https://github.com/ACORN0415/r-package-performance#확장-검증)
